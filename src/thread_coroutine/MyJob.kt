@@ -65,19 +65,26 @@ class MyJob {
         }
     }
 
-    fun complete(result: Result<Int?>): CompleteResult {
+    fun complete(result: Result<Int?>): CompleteResult? {
         return lock.withLock {
             val dq = ArrayDeque<Continuation<Int?>>()
             when(state) {
                 State.ACTIVE -> {
                     outcome = result
-                    if (result.isSuccess) {
-                        state = State.COMPLETED
+                    if (children.isNotEmpty()) {
+                        state = State.COMPLETING
+                        return null
                     } else {
-                        state = State.CANCELLED
+                        if (result.isSuccess) {
+                            state = State.COMPLETED
+                        } else {
+                            state = State.CANCELLED
+                        }
                     }
                 }
                 State.CANCELLING -> {
+                    if (outcome != null) throw IllegalStateException("already done")
+
                     val cause = cancelCause!!
                     if (result.isSuccess) {
                         outcome = Result.failure(cause)
@@ -85,6 +92,7 @@ class MyJob {
                         cause.addSuppressed(result.exceptionOrNull()!!)
                         outcome = Result.failure(cause)
                     }
+                    if (children.isNotEmpty()) return null
                     state = State.CANCELLED
                 }
                 State.NEW -> throw IllegalStateException("not started")
@@ -123,17 +131,18 @@ class MyJob {
     fun isCancelRequested(): Boolean = lock.withLock { cancelCause != null }
 
     data class CompleteResult(
-        val outcome: Result<Int?>,
+        val outcome: Result<Int?>?,
         val waiters: List<Continuation<Int?>>
     )
 
     enum class State {
-        NEW, ACTIVE, CANCELLING, CANCELLED, COMPLETED
+        NEW, ACTIVE, CANCELLING, CANCELLED, COMPLETED, COMPLETING
     }
 
     sealed class CancelResult {
         data class FinishNow(val children: List<ChildJob>): CancelResult()
         data class Requested(val children: List<ChildJob>): CancelResult()
+        data class ChildrenOnly(val children: List<ChildJob>): CancelResult()
         data object Ignored: CancelResult()
     }
 

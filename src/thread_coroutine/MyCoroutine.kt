@@ -141,18 +141,41 @@ class MyCoroutine(
     override fun cancel() {
         when (val cancelResult = job.tryCancel()) {
             is MyJob.CancelResult.Requested -> {
-                requestChildrenCancel(cancelResult.children)
-                continuation.resumeWith(Result.failure(job.getCancelCause()!!))
+                cancelChildrenThen(cancelResult.children) {
+                    continuation.resumeWith(Result.failure(job.getCancelCause()!!))
+                }
             }
             is MyJob.CancelResult.FinishNow -> {
-                requestChildrenCancel(cancelResult.children)
-                finish(Result.failure(job.getCancelCause()!!))
+                cancelChildrenThen(cancelResult.children) {
+                    finish(Result.failure(job.getCancelCause()!!))
+                }
             }
             MyJob.CancelResult.Ignored -> { /** 무시되면 그냥 넘어간다 ***/ }
         }
     }
 
-    private fun requestChildrenCancel(children: List<ChildJob>) {
+    private fun cancelChildrenThen(children: List<ChildJob>, action: () -> Unit) {
+        val childrenThrowable = requestChildrenCancel(children)
+        var parentThrowable: Throwable? = null
+
+        try {
+            action()
+        } catch (e: Throwable) {
+            parentThrowable = e
+        }
+
+        if (parentThrowable != null) {
+            if (childrenThrowable != null) {
+                parentThrowable.addSuppressed(childrenThrowable)
+            }
+            throw parentThrowable
+        }
+        if (childrenThrowable != null) {
+            throw childrenThrowable
+        }
+    }
+
+    private fun requestChildrenCancel(children: List<ChildJob>): Throwable? {
         var first: Throwable? = null
         fun record(e: Throwable) {
             if (first == null) first = e
@@ -167,7 +190,7 @@ class MyCoroutine(
             }
         }
 
-        if (first != null) throw first
+        return first
     }
 
     fun attachChild(child: MyCoroutine) {

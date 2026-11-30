@@ -17,7 +17,7 @@ class MyJob {
 
     fun tryStart(): StartResult {
         return lock.withLock {
-            when(state) {
+            when (state) {
                 State.NEW -> {
                     state = State.ACTIVE
                     StartResult.STARTED
@@ -36,17 +36,19 @@ class MyJob {
 
     fun tryCancel(): CancelResult {
         return lock.withLock {
-            when(state) {
+            when (state) {
                 State.NEW -> {
                     cancelCause = CancellationException()
                     state = State.CANCELLING
                     CancelResult.FinishNow(children.toList())
                 }
+
                 State.ACTIVE -> {
                     cancelCause = CancellationException()
                     state = State.CANCELLING
                     CancelResult.Requested(children.toList())
                 }
+
                 else -> {
                     CancelResult.Ignored
                 }
@@ -68,20 +70,21 @@ class MyJob {
     fun complete(result: Result<Int?>): CompleteResult? {
         return lock.withLock {
             val dq = ArrayDeque<Continuation<Int?>>()
-            when(state) {
+            when (state) {
                 State.ACTIVE -> {
                     outcome = result
                     if (children.isNotEmpty()) {
                         state = State.COMPLETING
                         return null
                     } else {
-                        if (result.isSuccess) {
-                            state = State.COMPLETED
+                        state = if (result.isSuccess) {
+                            State.COMPLETED
                         } else {
-                            state = State.CANCELLED
+                            State.CANCELLED
                         }
                     }
                 }
+
                 State.CANCELLING -> {
                     if (outcome != null) throw IllegalStateException("already done")
 
@@ -95,6 +98,7 @@ class MyJob {
                     if (children.isNotEmpty()) return null
                     state = State.CANCELLED
                 }
+
                 State.NEW -> throw IllegalStateException("not started")
                 else -> throw IllegalStateException("already done")
             }
@@ -107,22 +111,45 @@ class MyJob {
 
     fun attach(child: ChildJob): AttachResult {
         return lock.withLock {
-            when(state) {
+            when (state) {
                 State.NEW, State.ACTIVE -> {
-                    children.add(child)
+                    if (!children.add(child)) throw IllegalStateException("this job is already attached")
                     AttachResult.ATTACHED
                 }
+
                 State.CANCELLING, State.CANCELLED -> {
                     AttachResult.PARENT_CANCELLED
                 }
+
                 else -> throw IllegalStateException("this job is already done")
             }
         }
     }
 
-    fun detach(child: ChildJob) {
-        lock.withLock {
-            children.remove(child)
+    fun detach(child: ChildJob): CompleteResult? {
+        return lock.withLock {
+            if (!children.remove(child)) throw IllegalStateException("child not found")
+            when (state) {
+                State.CANCELLING if outcome != null && children.isEmpty() -> {
+                    val waiters = ArrayDeque(waitingQueue)
+                    waitingQueue.clear()
+                    state = State.CANCELLED
+                    CompleteResult(outcome!!, waiters)
+                }
+                State.COMPLETING if children.isEmpty() -> {
+                    state = if (outcome!!.isSuccess) {
+                        State.COMPLETED
+                    } else {
+                        State.CANCELLED
+                    }
+                    val waiters = ArrayDeque(waitingQueue)
+                    waitingQueue.clear()
+                    CompleteResult(outcome!!, waiters)
+                }
+                else -> {
+                    null
+                }
+            }
         }
     }
 
@@ -131,7 +158,7 @@ class MyJob {
     fun isCancelRequested(): Boolean = lock.withLock { cancelCause != null }
 
     data class CompleteResult(
-        val outcome: Result<Int?>?,
+        val outcome: Result<Int?>,
         val waiters: List<Continuation<Int?>>
     )
 
@@ -140,10 +167,10 @@ class MyJob {
     }
 
     sealed class CancelResult {
-        data class FinishNow(val children: List<ChildJob>): CancelResult()
-        data class Requested(val children: List<ChildJob>): CancelResult()
-        data class ChildrenOnly(val children: List<ChildJob>): CancelResult()
-        data object Ignored: CancelResult()
+        data class FinishNow(val children: List<ChildJob>) : CancelResult()
+        data class Requested(val children: List<ChildJob>) : CancelResult()
+        data class ChildrenOnly(val children: List<ChildJob>) : CancelResult()
+        data object Ignored : CancelResult()
     }
 
     enum class StartResult {

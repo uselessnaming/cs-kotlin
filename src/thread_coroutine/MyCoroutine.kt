@@ -93,30 +93,8 @@ class MyCoroutine(
     }
 
     private fun finish(result: Result<Int?>) {
-        var first: Throwable? = null
-        fun record(e: Throwable) {
-            if (first == null) first = e
-            else first.addSuppressed(e)
-        }
-
-        val (outcome, toWake) = job.complete(result)
-
-        try {
-            completion.resumeWith(outcome)
-        } catch (e: Throwable) {
-            println("Error occur : ${e.localizedMessage}")
-            record(e)
-        }
-
-        toWake.forEach { waiter ->
-            try {
-                waiter.resumeWith(outcome)
-            } catch (e: Throwable) {
-                record(e)
-            }
-        }
-
-        if (first != null) throw first
+        val done = job.complete(result) ?: return
+        notifyCompletion(done)
     }
 
     fun join(waiter: Continuation<Int?>) {
@@ -208,7 +186,33 @@ class MyCoroutine(
     }
 
     private fun onChildFinished(child: MyCoroutine, result: Result<Int?>) {
-        job.detach(child)
+        val done = job.detach(child) ?: return
+        notifyCompletion(done)
+    }
+
+    private fun notifyCompletion(done: MyJob.CompleteResult) {
+        var first: Throwable? = null
+        fun record(e: Throwable) {
+            if (first == null) first = e
+            else first.addSuppressed(e)
+        }
+
+        val outcome = done.outcome
+        try {
+            completion.resumeWith(outcome)
+        } catch (e: Throwable) {
+            record(e)
+        }
+
+        done.waiters.forEach { waiter ->
+            try {
+                waiter.resumeWith(outcome)
+            } catch (e: Throwable) {
+                record(e)
+            }
+        }
+
+        if (first != null) throw first
     }
 
     companion object {

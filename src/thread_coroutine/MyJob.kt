@@ -34,19 +34,32 @@ class MyJob {
         }
     }
 
-    fun tryCancel(): CancelResult {
+    fun tryCancel(cause: CancellationException): CancelResult {
         return lock.withLock {
             when (state) {
                 State.NEW -> {
-                    cancelCause = CancellationException()
+                    cancelCause = cause
                     state = State.CANCELLING
                     CancelResult.FinishNow(children.toList())
                 }
 
                 State.ACTIVE -> {
-                    cancelCause = CancellationException()
+                    cancelCause = cause
                     state = State.CANCELLING
                     CancelResult.Requested(children.toList())
+                }
+
+                State.COMPLETING -> {
+                    cancelCause = cause
+                    outcome = Result.failure(cause)
+                    state = State.CANCELLING
+                    CancelResult.ChildrenOnly(children.toList())
+                }
+
+                State.CANCELLING -> {
+                    // 여기서 자식이 실패했는 지 여부를 묻고 실패라면 예외로 처리해야 하는데
+                    // 이 부분을 어떻게 채워야 할 지 모르겠어
+                    CancelResult.Ignored
                 }
 
                 else -> {
@@ -89,12 +102,12 @@ class MyJob {
                     if (outcome != null) throw IllegalStateException("already done")
 
                     val cause = cancelCause!!
-                    if (result.isSuccess) {
-                        outcome = Result.failure(cause)
-                    } else {
+                    if (result.isFailure) {
                         cause.addSuppressed(result.exceptionOrNull()!!)
-                        outcome = Result.failure(cause)
                     }
+
+                    outcome = Result.failure(cause)
+
                     if (children.isNotEmpty()) return null
                     state = State.CANCELLED
                 }
@@ -130,22 +143,32 @@ class MyJob {
         return lock.withLock {
             if (!children.remove(child)) throw IllegalStateException("child not found")
             when (state) {
-                State.CANCELLING if outcome != null && children.isEmpty() -> {
-                    val waiters = ArrayDeque(waitingQueue)
-                    waitingQueue.clear()
-                    state = State.CANCELLED
-                    CompleteResult(outcome!!, waiters)
-                }
-                State.COMPLETING if children.isEmpty() -> {
-                    state = if (outcome!!.isSuccess) {
-                        State.COMPLETED
+                State.CANCELLING -> {
+                    if (outcome != null && children.isEmpty()) {
+                        val waiters = ArrayDeque(waitingQueue)
+                        waitingQueue.clear()
+                        state = State.CANCELLED
+                        CompleteResult(outcome!!, waiters)
                     } else {
-                        State.CANCELLED
+                        null
                     }
-                    val waiters = ArrayDeque(waitingQueue)
-                    waitingQueue.clear()
-                    CompleteResult(outcome!!, waiters)
                 }
+
+                State.COMPLETING -> {
+                    if (children.isEmpty()) {
+                        state = if (outcome!!.isSuccess) {
+                            State.COMPLETED
+                        } else {
+                            State.CANCELLED
+                        }
+                        val waiters = ArrayDeque(waitingQueue)
+                        waitingQueue.clear()
+                        CompleteResult(outcome!!, waiters)
+                    } else {
+                        null
+                    }
+                }
+
                 else -> {
                     null
                 }
@@ -156,6 +179,9 @@ class MyJob {
     fun getCancelCause(): CancellationException? = lock.withLock { cancelCause }
 
     fun isCancelRequested(): Boolean = lock.withLock { cancelCause != null }
+
+    // for test
+    fun countChildrenProbe(): Int = children.size
 
     data class CompleteResult(
         val outcome: Result<Int?>,

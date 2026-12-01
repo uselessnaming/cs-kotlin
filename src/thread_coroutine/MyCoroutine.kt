@@ -117,7 +117,11 @@ class MyCoroutine(
     }
 
     override fun cancel() {
-        when (val cancelResult = job.tryCancel()) {
+        cancelWith(CancellationException())
+    }
+
+    private fun cancelWith(cause: CancellationException) {
+        when (val cancelResult = job.tryCancel(cause)) {
             is MyJob.CancelResult.Requested -> {
                 cancelChildrenThen(cancelResult.children) {
                     continuation.resumeWith(Result.failure(job.getCancelCause()!!))
@@ -127,6 +131,9 @@ class MyCoroutine(
                 cancelChildrenThen(cancelResult.children) {
                     finish(Result.failure(job.getCancelCause()!!))
                 }
+            }
+            is MyJob.CancelResult.ChildrenOnly -> {
+                cancelChildrenThen(cancelResult.children) { }
             }
             MyJob.CancelResult.Ignored -> { /** 무시되면 그냥 넘어간다 ***/ }
         }
@@ -214,6 +221,17 @@ class MyCoroutine(
 
         if (first != null) throw first
     }
+
+    fun childCountProbe(): Int {
+        return job.countChildrenProbe()
+    }
+
+    private fun cancelByChildFailure(cause: Throwable) {
+        job.tryCancel()
+    }
+
+    // for test
+    fun causeProbe() = job.getCancelCause()
 
     companion object {
         const val DONE = 3

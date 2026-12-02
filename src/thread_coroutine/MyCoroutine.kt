@@ -193,8 +193,27 @@ class MyCoroutine(
     }
 
     private fun onChildFinished(child: MyCoroutine, result: Result<Int?>) {
-        val done = job.detach(child) ?: return
-        notifyCompletion(done)
+        var throwable: Throwable? = null
+
+        try {
+            if (result.isFailure) {
+                val e = result.exceptionOrNull()!!
+                cancelByChildFailure(e)
+            }
+        } catch (e: Throwable) {
+            throwable = e
+        }
+
+        val done = job.detach(child)
+
+        try {
+            if (done != null) notifyCompletion(done)
+        } catch (e: Throwable) {
+            if (throwable != null) e.addSuppressed(throwable)
+            throwable = e
+        }
+
+        if (throwable != null) throw throwable
     }
 
     private fun notifyCompletion(done: MyJob.CompleteResult) {
@@ -226,8 +245,10 @@ class MyCoroutine(
         return job.countChildrenProbe()
     }
 
-    private fun cancelByChildFailure(cause: Throwable) {
-        job.tryCancel()
+    private fun cancelByChildFailure(e: Throwable) {
+        if (e is CancellationException) return
+
+        cancelWith(CancellationException(e))
     }
 
     // for test

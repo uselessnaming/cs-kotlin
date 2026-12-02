@@ -34,7 +34,7 @@ class MyJob {
         }
     }
 
-    fun tryCancel(cause: CancellationException): CancelResult {
+    fun tryCancel(cause: CancellationException, failure: Throwable? = null): CancelResult {
         return lock.withLock {
             when (state) {
                 State.NEW -> {
@@ -57,8 +57,12 @@ class MyJob {
                 }
 
                 State.CANCELLING -> {
-                    // 여기서 자식이 실패했는 지 여부를 묻고 실패라면 예외로 처리해야 하는데
-                    // 이 부분을 어떻게 채워야 할 지 모르겠어
+                    val target = cancelCause!!.cause ?: cancelCause
+                    if (failure != null) {
+                        if (target!!.suppressed.all { it !== failure }) {
+                            target.addSuppressed(failure)
+                        }
+                    }
                     CancelResult.Ignored
                 }
 

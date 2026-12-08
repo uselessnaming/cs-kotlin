@@ -106,7 +106,7 @@ class MyCoroutine(
         }
     }
 
-    fun join(waiter: Continuation<Int?>) {
+    override fun join(waiter: Continuation<Int?>) {
         val finished: Result<Int?>? = job.tryRegister(waiter)
 
         if (finished != null) waiter.resumeWith(finished)
@@ -187,11 +187,13 @@ class MyCoroutine(
         return first
     }
 
-    fun attachChild(child: MyCoroutine) {
-        when (job.attach(child)) {
+    fun attachChild(child: ChildJob): AttachResult {
+        val attachResult = job.attach(child)
+        when (attachResult) {
             AttachResult.ATTACHED -> { watchChild(child) }
             AttachResult.PARENT_CANCELLED, AttachResult.PARENT_COMPLETED -> { child.cancel() }
         }
+        return attachResult
     }
 
     private fun watchChild(child: MyCoroutine) {

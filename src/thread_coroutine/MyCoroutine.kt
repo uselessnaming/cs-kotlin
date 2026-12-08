@@ -93,8 +93,17 @@ class MyCoroutine(
     }
 
     private fun finish(result: Result<Int?>) {
-        val done = job.complete(result) ?: return
-        notifyCompletion(done)
+        when (val completeStep = job.complete(result)) {
+            is MyJob.CompleteStep.Finalized -> {
+                notifyCompletion(completeStep.result)
+            }
+            is MyJob.CompleteStep.CancelChildren -> {
+                cancelChildrenThen(completeStep.children) {}
+            }
+            MyJob.CompleteStep.WaitChildren -> {
+                /** NOTHING **/
+            }
+        }
     }
 
     fun join(waiter: Continuation<Int?>) {
@@ -120,8 +129,8 @@ class MyCoroutine(
         cancelWith(CancellationException())
     }
 
-    private fun cancelWith(cause: CancellationException) {
-        when (val cancelResult = job.tryCancel(cause)) {
+    private fun cancelWith(cause: CancellationException, failure: Throwable? = null) {
+        when (val cancelResult = job.tryCancel(cause, failure)) {
             is MyJob.CancelResult.Requested -> {
                 cancelChildrenThen(cancelResult.children) {
                     continuation.resumeWith(Result.failure(job.getCancelCause()!!))
@@ -181,7 +190,7 @@ class MyCoroutine(
     fun attachChild(child: MyCoroutine) {
         when (job.attach(child)) {
             AttachResult.ATTACHED -> { watchChild(child) }
-            AttachResult.PARENT_CANCELLED -> { child.cancel() }
+            AttachResult.PARENT_CANCELLED, AttachResult.PARENT_COMPLETED -> { child.cancel() }
         }
     }
 
@@ -248,7 +257,7 @@ class MyCoroutine(
     private fun cancelByChildFailure(e: Throwable) {
         if (e is CancellationException) return
 
-        cancelWith(CancellationException(e))
+        cancelWith(CancellationException(e), e)
     }
 
     // for test

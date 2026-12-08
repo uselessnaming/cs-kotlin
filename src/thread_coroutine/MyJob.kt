@@ -57,12 +57,7 @@ class MyJob {
                 }
 
                 State.CANCELLING -> {
-                    val target = cancelCause!!.cause ?: cancelCause
-                    if (failure != null) {
-                        if (target!!.suppressed.all { it !== failure }) {
-                            target.addSuppressed(failure)
-                        }
-                    }
+                    if (failure != null) addSuppressedToCause(failure)
                     CancelResult.Ignored
                 }
 
@@ -118,9 +113,7 @@ class MyJob {
                     if (outcome != null) throw IllegalStateException("already done")
 
                     val cause = cancelCause!!
-                    if (result.isFailure) {
-                        cause.addSuppressed(result.exceptionOrNull()!!)
-                    }
+                    if (result.isFailure) addSuppressedToCause(result.exceptionOrNull()!!)
 
                     outcome = Result.failure(cause)
 
@@ -198,6 +191,20 @@ class MyJob {
     fun getCancelCause(): CancellationException? = lock.withLock { cancelCause }
 
     fun isCancelRequested(): Boolean = lock.withLock { cancelCause != null }
+
+    private fun addSuppressedToCause(failure: Throwable) {
+        lock.withLock {
+            if (failure is CancellationException) return
+
+            check(state == State.CANCELLING) { throw IllegalStateException("This function must be in CANCELLING STATE") }
+
+            val exception = cancelCause?.cause ?: cancelCause
+
+            if (failure in exception!!.suppressed) return
+
+            exception.addSuppressed(failure)
+        }
+    }
 
     // for test
     fun countChildrenProbe(): Int = children.size

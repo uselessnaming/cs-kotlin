@@ -137,7 +137,7 @@ class MyJob {
     fun attach(child: ChildJob): AttachResult {
         return lock.withLock {
             when (state) {
-                State.NEW, State.ACTIVE -> {
+                State.NEW, State.ACTIVE, State.COMPLETING -> {
                     if (!children.add(child)) throw IllegalStateException("this job is already attached")
                     AttachResult.ATTACHED
                 }
@@ -146,7 +146,9 @@ class MyJob {
                     AttachResult.PARENT_CANCELLED
                 }
 
-                else -> throw IllegalStateException("this job is already done")
+                State.COMPLETED -> {
+                    AttachResult.PARENT_COMPLETED
+                }
             }
         }
     }
@@ -236,6 +238,6 @@ class MyJob {
     }
 
     enum class AttachResult {
-        ATTACHED, PARENT_CANCELLED
+        ATTACHED, PARENT_CANCELLED, PARENT_COMPLETED
     }
 }

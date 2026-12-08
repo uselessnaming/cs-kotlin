@@ -84,20 +84,32 @@ class MyJob {
         }
     }
 
-    fun complete(result: Result<Int?>): CompleteResult? {
+    fun complete(result: Result<Int?>): CompleteStep {
         return lock.withLock {
-            val dq = ArrayDeque<Continuation<Int?>>()
             when (state) {
                 State.ACTIVE -> {
                     outcome = result
-                    if (children.isNotEmpty()) {
-                        state = State.COMPLETING
-                        return null
-                    } else {
-                        state = if (result.isSuccess) {
-                            State.COMPLETED
+                    if (result.isSuccess) {
+                        if (children.isEmpty()) {
+                            state = State.COMPLETED
+                            val res = CompleteResult(outcome = outcome!!, waiters = waitingQueue.toList())
+                            waitingQueue.clear()
+                            CompleteStep.Finalized(res)
                         } else {
-                            State.CANCELLED
+                            state = State.COMPLETING
+                            CompleteStep.WaitChildren
+                        }
+                    } else {
+                        if (children.isEmpty()) {
+                            state = State.CANCELLED
+                            val res = CompleteResult(outcome = outcome!!, waiters = waitingQueue.toList())
+                            waitingQueue.clear()
+                            CompleteStep.Finalized(res)
+                        } else {
+                            state = State.CANCELLING
+                            val e = result.exceptionOrNull()!!
+                            cancelCause = (e as? CancellationException) ?: CancellationException(e)
+                            CompleteStep.CancelChildren(children = children.toList())
                         }
                     }
                 }
@@ -112,17 +124,20 @@ class MyJob {
 
                     outcome = Result.failure(cause)
 
-                    if (children.isNotEmpty()) return null
-                    state = State.CANCELLED
+                    if (children.isNotEmpty()) {
+                        CompleteStep.WaitChildren
+                    } else {
+                        state = State.CANCELLED
+                        val res = CompleteResult(outcome = outcome!!, waiters = waitingQueue.toList())
+                        waitingQueue.clear()
+                        CompleteStep.Finalized(result = res)
+                    }
                 }
 
                 State.NEW -> throw IllegalStateException("not started")
+
                 else -> throw IllegalStateException("already done")
             }
-
-            while (waitingQueue.isNotEmpty()) dq.add(waitingQueue.removeFirst())
-
-            CompleteResult(outcome!!, dq)
         }
     }
 
@@ -186,6 +201,12 @@ class MyJob {
 
     // for test
     fun countChildrenProbe(): Int = children.size
+
+    sealed class CompleteStep {
+        data class Finalized(val result: CompleteResult): CompleteStep()
+        data object WaitChildren: CompleteStep()
+        data class CancelChildren(val children: List<ChildJob>): CompleteStep()
+    }
 
     data class CompleteResult(
         val outcome: Result<Int?>,

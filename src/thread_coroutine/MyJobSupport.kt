@@ -18,7 +18,7 @@ abstract class MyJobSupport: ParentJob, ChildJob {
         return attachResult
     }
 
-    protected fun watchChild(child: ChildJob) {
+    private fun watchChild(child: ChildJob) {
         val waiter = Continuation<Int?>(EmptyCoroutineContext) { res ->
             onChildFinished(child, res)
         }

@@ -208,6 +208,13 @@ class MyJob {
         }
     }
 
+    fun isActive(): Boolean = lock.withLock {
+        when(state) {
+            State.ACTIVE, State.COMPLETING -> true
+            State.NEW, State.CANCELLED, State.CANCELLING, State.COMPLETED -> false
+        }
+    }
+
     // for test
     fun countChildrenProbe(): Int = children.size
 

@@ -1,11 +1,8 @@
 package thread_coroutine
 
-import thread_coroutine.MyJob.AttachResult
 import thread_coroutine.MyJob.StartResult
-import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 
 class MyCoroutine(

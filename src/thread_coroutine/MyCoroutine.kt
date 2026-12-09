@@ -12,10 +12,9 @@ class MyCoroutine(
     private val dispatcher: MyDispatcher,
     private val completion: Continuation<Int?>,
     private val awaitValue: (Continuation<Int?>) -> Unit
-) : Continuation<Int?>, ChildJob {
+) : Continuation<Int?>, MyJobSupport() {
     override val context: CoroutineContext = completion.context
 
-    private val job = MyJob()
     private val continuation = DispatchedContinuation(delegate = this, dispatcher = dispatcher)
 
     private var label = START
@@ -92,174 +91,16 @@ class MyCoroutine(
         }
     }
 
-    private fun finish(result: Result<Int?>) {
-        when (val completeStep = job.complete(result)) {
-            is MyJob.CompleteStep.Finalized -> {
-                notifyCompletion(completeStep.result)
-            }
-            is MyJob.CompleteStep.CancelChildren -> {
-                cancelChildrenThen(completeStep.children) {}
-            }
-            MyJob.CompleteStep.WaitChildren -> {
-                /** NOTHING **/
-            }
-        }
+    override fun onCancelRequested(cause: CancellationException) {
+        continuation.resumeWith(Result.failure(cause))
     }
 
-    override fun join(waiter: Continuation<Int?>) {
-        val finished: Result<Int?>? = job.tryRegister(waiter)
-
-        if (finished != null) waiter.resumeWith(finished)
-    }
-
-    fun joinBlocking(): Result<Int?> {
-        val latch = CountDownLatch(1)
-        var holder: Result<Int?>? = null
-        val waiter = Continuation<Int?>(EmptyCoroutineContext) { res ->
-            holder = res
-            latch.countDown()
-        }
-        join(waiter)
-        latch.await()
-
-        return holder!!
-    }
-
-    override fun cancel() {
-        cancelWith(CancellationException())
-    }
-
-    private fun cancelWith(cause: CancellationException, failure: Throwable? = null) {
-        when (val cancelResult = job.tryCancel(cause, failure)) {
-            is MyJob.CancelResult.Requested -> {
-                cancelChildrenThen(cancelResult.children) {
-                    continuation.resumeWith(Result.failure(job.getCancelCause()!!))
-                }
-            }
-            is MyJob.CancelResult.FinishNow -> {
-                cancelChildrenThen(cancelResult.children) {
-                    finish(Result.failure(job.getCancelCause()!!))
-                }
-            }
-            is MyJob.CancelResult.ChildrenOnly -> {
-                cancelChildrenThen(cancelResult.children) { }
-            }
-            MyJob.CancelResult.Ignored -> { /** 무시되면 그냥 넘어간다 ***/ }
-        }
-    }
-
-    private fun cancelChildrenThen(children: List<ChildJob>, action: () -> Unit) {
-        val childrenThrowable = requestChildrenCancel(children)
-        var parentThrowable: Throwable? = null
-
-        try {
-            action()
-        } catch (e: Throwable) {
-            parentThrowable = e
-        }
-
-        if (parentThrowable != null) {
-            if (childrenThrowable != null) {
-                parentThrowable.addSuppressed(childrenThrowable)
-            }
-            throw parentThrowable
-        }
-        if (childrenThrowable != null) {
-            throw childrenThrowable
-        }
-    }
-
-    private fun requestChildrenCancel(children: List<ChildJob>): Throwable? {
-        var first: Throwable? = null
-        fun record(e: Throwable) {
-            if (first == null) first = e
-            else first.addSuppressed(e)
-        }
-
-        for (child in children) {
-            try {
-                child.cancel()
-            } catch (e: Throwable) {
-                record(e)
-            }
-        }
-
-        return first
-    }
-
-    fun attachChild(child: ChildJob): AttachResult {
-        val attachResult = job.attach(child)
-        when (attachResult) {
-            AttachResult.ATTACHED -> { watchChild(child) }
-            AttachResult.PARENT_CANCELLED, AttachResult.PARENT_COMPLETED -> { child.cancel() }
-        }
-        return attachResult
-    }
-
-    private fun watchChild(child: MyCoroutine) {
-        val waiter = Continuation<Int?>(EmptyCoroutineContext) { res ->
-            onChildFinished(child, res)
-        }
-        child.join(waiter)
-    }
-
-    private fun onChildFinished(child: MyCoroutine, result: Result<Int?>) {
-        var throwable: Throwable? = null
-
-        try {
-            if (result.isFailure) {
-                val e = result.exceptionOrNull()!!
-                cancelByChildFailure(e)
-            }
-        } catch (e: Throwable) {
-            throwable = e
-        }
-
-        val done = job.detach(child)
-
-        try {
-            if (done != null) notifyCompletion(done)
-        } catch (e: Throwable) {
-            if (throwable != null) e.addSuppressed(throwable)
-            throwable = e
-        }
-
-        if (throwable != null) throw throwable
-    }
-
-    private fun notifyCompletion(done: MyJob.CompleteResult) {
-        var first: Throwable? = null
-        fun record(e: Throwable) {
-            if (first == null) first = e
-            else first.addSuppressed(e)
-        }
-
-        val outcome = done.outcome
-        try {
-            completion.resumeWith(outcome)
-        } catch (e: Throwable) {
-            record(e)
-        }
-
-        done.waiters.forEach { waiter ->
-            try {
-                waiter.resumeWith(outcome)
-            } catch (e: Throwable) {
-                record(e)
-            }
-        }
-
-        if (first != null) throw first
+    override fun onFinalized(outcome: Result<Int?>) {
+        completion.resumeWith(outcome)
     }
 
     fun childCountProbe(): Int {
         return job.countChildrenProbe()
-    }
-
-    private fun cancelByChildFailure(e: Throwable) {
-        if (e is CancellationException) return
-
-        cancelWith(CancellationException(e), e)
     }
 
     // for test

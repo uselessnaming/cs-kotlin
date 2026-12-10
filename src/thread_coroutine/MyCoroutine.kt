@@ -2,6 +2,7 @@ package thread_coroutine
 
 import thread_coroutine.MyJob.StartResult
 import thread_coroutine.dispatcher.MyDispatcher
+import thread_coroutine.job.MyDeferred
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
@@ -10,7 +11,7 @@ class MyCoroutine(
     private val dispatcher: MyDispatcher,
     private val completion: Continuation<Int?>,
     private val awaitValue: (Continuation<Int?>) -> Unit
-) : Continuation<Int?>, MyJobSupport() {
+) : Continuation<Int?>, MyJobSupport(), MyDeferred {
     override val context: CoroutineContext = completion.context
 
     private val continuation = DispatchedContinuation(delegate = this, dispatcher = dispatcher)
@@ -99,6 +100,18 @@ class MyCoroutine(
 
     fun childCountProbe(): Int {
         return job.countChildrenProbe()
+    }
+
+    override fun await(waiter: Continuation<Int?>) {
+        val finished: Result<Int?>? = job.tryRegister(waiter)
+
+        if (finished != null) waiter.resumeWith(finished)
+    }
+
+    override fun awaitBlocking(): Int? {
+        val result = joinBlocking()
+
+        return result.getOrThrow()
     }
 
     // for test

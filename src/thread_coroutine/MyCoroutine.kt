@@ -21,7 +21,7 @@ class MyCoroutine(
     fun start() {
         when(job.tryStart()) {
             StartResult.ALREADY_STARTED -> throw IllegalStateException("already started")
-            StartResult.CANCELLED -> throw CancellationException("coroutine is already cancelled")
+            StartResult.CANCELLED -> { }
             StartResult.STARTED -> continuation.resumeWith(Result.success(null))
         }
 }

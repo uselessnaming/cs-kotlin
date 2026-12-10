@@ -1,4 +1,4 @@
-package thread_coroutine
+package thread_coroutine.dispatcher
 
 import java.lang.AutoCloseable
 import java.util.concurrent.LinkedBlockingQueue

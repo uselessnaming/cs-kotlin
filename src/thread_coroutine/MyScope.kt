@@ -3,6 +3,7 @@ package thread_coroutine
 import thread_coroutine.MyJob.AttachResult
 import thread_coroutine.dispatcher.MyDispatcher
 import thread_coroutine.dispatcher.MyDispatchers
+import thread_coroutine.job.MyDeferred
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -23,6 +24,14 @@ class MyScope(private val dispatcher: MyDispatcher = MyDispatchers.DefaultDispat
     }
 
     fun launch(dispatcher: MyDispatcher = this.dispatcher, awaitValue: (Continuation<Int?>) -> Unit): MyCoroutine {
+        return startChild(dispatcher, awaitValue)
+    }
+
+    fun async(dispatcher: MyDispatcher = this.dispatcher, awaitValue: (Continuation<Int?>) -> Unit): MyDeferred {
+        return startChild(dispatcher, awaitValue)
+    }
+
+    private fun startChild(dispatcher: MyDispatcher = this.dispatcher, awaitValue: (Continuation<Int?>) -> Unit): MyCoroutine {
         val continuation = object: Continuation<Int?> {
             override val context: CoroutineContext = EmptyCoroutineContext
 

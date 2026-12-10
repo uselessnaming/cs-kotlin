@@ -2,20 +2,38 @@ package thread_coroutine
 
 import thread_coroutine.MyJob.AttachResult
 import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 
+@OptIn(ExperimentalAtomicApi::class)
 abstract class MyJobSupport: ParentJob, ChildJob {
     protected val job = MyJob()
+    protected var parentJob: AtomicReference<ParentJob?> = AtomicReference(null)
 
     override fun attachChild(child: ChildJob): AttachResult {
+        child.setParent(this)
+
         val attachResult = job.attach(child)
         when (attachResult) {
             AttachResult.ATTACHED -> { watchChild(child) }
-            AttachResult.PARENT_CANCELLED, AttachResult.PARENT_COMPLETED -> { child.cancel() }
+            AttachResult.PARENT_CANCELLED, AttachResult.PARENT_COMPLETED -> {
+                child.setParent(null)
+                child.cancel()
+            }
         }
         return attachResult
+    }
+
+    override fun childCancelled(cause: Throwable) {
+        cancelByChildFailure(cause)
+    }
+
+    override fun setParent(parent: ParentJob?) {
+        if (parent == null) parentJob.store(null)
+        else if (!parentJob.compareAndSet(null, parent)) throw IllegalStateException("parent job is already set")
     }
 
     private fun watchChild(child: ChildJob) {

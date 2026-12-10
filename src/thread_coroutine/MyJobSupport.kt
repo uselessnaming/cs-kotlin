@@ -1,6 +1,7 @@
 package thread_coroutine
 
 import thread_coroutine.MyJob.AttachResult
+import thread_coroutine.MyJob.CancelResult
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -9,7 +10,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 
 @OptIn(ExperimentalAtomicApi::class)
-abstract class MyJobSupport: ParentJob, ChildJob {
+abstract class MyJobSupport : ParentJob, ChildJob {
     protected val job = MyJob()
     protected var parentJob: AtomicReference<ParentJob?> = AtomicReference(null)
 
@@ -18,7 +19,10 @@ abstract class MyJobSupport: ParentJob, ChildJob {
 
         val attachResult = job.attach(child)
         when (attachResult) {
-            AttachResult.ATTACHED -> { watchChild(child) }
+            AttachResult.ATTACHED -> {
+                watchChild(child)
+            }
+
             AttachResult.PARENT_CANCELLED, AttachResult.PARENT_COMPLETED -> {
                 child.setParent(null)
                 child.cancel()
@@ -78,22 +82,17 @@ abstract class MyJobSupport: ParentJob, ChildJob {
     }
 
     private fun cancelWith(cause: CancellationException, failure: Throwable? = null) {
-        when (val cancelResult = job.tryCancel(cause, failure)) {
-            is MyJob.CancelResult.Requested -> {
-                cancelChildrenThen(cancelResult.children) {
-                    onCancelRequested(job.getCancelCause()!!)
-                }
-            }
-            is MyJob.CancelResult.FinishNow -> {
-                cancelChildrenThen(cancelResult.children) {
-                    finish(Result.failure(job.getCancelCause()!!))
-                }
-            }
-            is MyJob.CancelResult.ChildrenOnly -> {
-                cancelChildrenThen(cancelResult.children) { }
-            }
-            MyJob.CancelResult.Ignored -> { /** 무시되면 그냥 넘어간다 ***/ }
+        val (children, tail) = when (val cancelResult = job.tryCancel(cause, failure)) {
+            is CancelResult.Requested -> cancelResult.children to { onCancelRequested(job.getCancelCause()!!) }
+            is CancelResult.FinishNow -> cancelResult.children to { finish(Result.failure(job.getCancelCause()!!)) }
+            is CancelResult.ChildrenOnly -> cancelResult.children to { }
+            CancelResult.Ignored -> return
         }
+
+        runAll(
+            { if (failure != null) notifyParent(failure) },
+            { cancelChildrenThen(children, tail) }
+        )
     }
 
     protected fun finish(result: Result<Int?>) {
@@ -101,13 +100,37 @@ abstract class MyJobSupport: ParentJob, ChildJob {
             is MyJob.CompleteStep.Finalized -> {
                 notifyCompletion(completeStep.result)
             }
+
             is MyJob.CompleteStep.CancelChildren -> {
-                cancelChildrenThen(completeStep.children) {}
+                runAll(
+                    { notifyParent(result.exceptionOrNull()!!) },
+                    { cancelChildrenThen(completeStep.children) {} }
+                )
             }
+
             MyJob.CompleteStep.WaitChildren -> {
                 /** NOTHING **/
             }
         }
+    }
+
+    private fun notifyParent(failure: Throwable) {
+        parentJob.load()?.childCancelled(failure)
+    }
+
+    private fun runAll(vararg steps: () -> Unit) {
+        var exception: Throwable? = null
+
+        for (step in steps) {
+            try {
+                step()
+            } catch (e: Throwable) {
+                if (exception == null) exception = e
+                else exception.addSuppressed(e)
+            }
+        }
+
+        if (exception != null) throw exception
     }
 
     override fun join(waiter: Continuation<Int?>) {

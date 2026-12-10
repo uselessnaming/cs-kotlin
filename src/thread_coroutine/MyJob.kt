@@ -23,11 +23,11 @@ class MyJob {
                     StartResult.STARTED
                 }
 
-                State.ACTIVE, State.COMPLETED -> {
+                State.ACTIVE, State.COMPLETED, State.COMPLETING -> {
                     StartResult.ALREADY_STARTED
                 }
 
-                State.CANCELLED, State.CANCELLING, State.COMPLETING -> {
+                State.CANCELLED, State.CANCELLING -> {
                     StartResult.CANCELLED
                 }
             }

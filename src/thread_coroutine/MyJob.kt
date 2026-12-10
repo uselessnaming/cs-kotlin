@@ -27,7 +27,7 @@ class MyJob {
                     StartResult.ALREADY_STARTED
                 }
 
-                else -> {
+                State.CANCELLED, State.CANCELLING, State.COMPLETING -> {
                     StartResult.CANCELLED
                 }
             }

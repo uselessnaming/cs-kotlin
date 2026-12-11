@@ -9,6 +9,7 @@ class MyJob {
     private var state = State.NEW
     private var outcome: Result<Int?>? = null
     private val children: LinkedHashSet<ChildJob> = linkedSetOf()
+    private var handler: ((CancellationException) -> Unit)? = null
 
     private val waitingQueue = ArrayDeque<Continuation<Int?>>()
     private val lock = ReentrantLock()
@@ -75,6 +76,26 @@ class MyJob {
             } else {
                 waitingQueue.add(waiter)
                 null
+            }
+        }
+    }
+
+    fun registerCancelHandler(newHandler: (CancellationException) -> Unit): RegisterHandlerResult {
+        return lock.withLock {
+            when (state) {
+                State.ACTIVE -> {
+                    if (handler != null) throw IllegalStateException("handler is already registered")
+                    handler = newHandler
+                    RegisterHandlerResult.Registered
+                }
+
+                State.NEW, State.COMPLETING, State.COMPLETED -> {
+                    RegisterHandlerResult.Ignored
+                }
+
+                State.CANCELLING, State.CANCELLED -> {
+                    RegisterHandlerResult.AlreadyCancelled(cause = getCancelCause()!!)
+                }
             }
         }
     }
@@ -209,7 +230,7 @@ class MyJob {
     }
 
     fun isActive(): Boolean = lock.withLock {
-        when(state) {
+        when (state) {
             State.ACTIVE, State.COMPLETING -> true
             State.NEW, State.CANCELLED, State.CANCELLING, State.COMPLETED -> false
         }
@@ -219,9 +240,9 @@ class MyJob {
     fun countChildrenProbe(): Int = children.size
 
     sealed class CompleteStep {
-        data class Finalized(val result: CompleteResult): CompleteStep()
-        data object WaitChildren: CompleteStep()
-        data class CancelChildren(val children: List<ChildJob>): CompleteStep()
+        data class Finalized(val result: CompleteResult) : CompleteStep()
+        data object WaitChildren : CompleteStep()
+        data class CancelChildren(val children: List<ChildJob>) : CompleteStep()
     }
 
     data class CompleteResult(
@@ -246,5 +267,11 @@ class MyJob {
 
     enum class AttachResult {
         ATTACHED, PARENT_CANCELLED, PARENT_COMPLETED
+    }
+
+    sealed class RegisterHandlerResult {
+        object Registered : RegisterHandlerResult()
+        class AlreadyCancelled(cause: CancellationException) : RegisterHandlerResult()
+        object Ignored : RegisterHandlerResult()
     }
 }

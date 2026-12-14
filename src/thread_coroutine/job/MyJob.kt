@@ -47,7 +47,9 @@ class MyJob {
                 State.ACTIVE -> {
                     cancelCause = cause
                     state = State.CANCELLING
-                    CancelResult.Requested(children.toList())
+                    val cancelResult = CancelResult.Requested(children.toList(), handler)
+                    handler = null
+                    cancelResult
                 }
 
                 State.COMPLETING -> {
@@ -59,6 +61,7 @@ class MyJob {
 
                 State.CANCELLING -> {
                     if (failure != null) addSuppressedToCause(failure)
+                    handler = null
                     CancelResult.Ignored
                 }
 
@@ -110,6 +113,7 @@ class MyJob {
                             state = State.COMPLETED
                             val res = CompleteResult(outcome = outcome!!, waiters = waitingQueue.toList())
                             waitingQueue.clear()
+                            handler = null
                             CompleteStep.Finalized(res)
                         } else {
                             state = State.COMPLETING
@@ -120,6 +124,7 @@ class MyJob {
                             state = State.CANCELLED
                             val res = CompleteResult(outcome = outcome!!, waiters = waitingQueue.toList())
                             waitingQueue.clear()
+                            handler = null
                             CompleteStep.Finalized(res)
                         } else {
                             state = State.CANCELLING
@@ -144,6 +149,7 @@ class MyJob {
                         state = State.CANCELLED
                         val res = CompleteResult(outcome = outcome!!, waiters = waitingQueue.toList())
                         waitingQueue.clear()
+                        handler = null
                         CompleteStep.Finalized(result = res)
                     }
                 }
@@ -183,6 +189,7 @@ class MyJob {
                         val waiters = ArrayDeque(waitingQueue)
                         waitingQueue.clear()
                         state = State.CANCELLED
+                        handler = null
                         CompleteResult(outcome!!, waiters)
                     } else {
                         null
@@ -198,6 +205,7 @@ class MyJob {
                         }
                         val waiters = ArrayDeque(waitingQueue)
                         waitingQueue.clear()
+                        handler = null
                         CompleteResult(outcome!!, waiters)
                     } else {
                         null
@@ -256,7 +264,10 @@ class MyJob {
 
     sealed class CancelResult {
         data class FinishNow(val children: List<ChildJob>) : CancelResult()
-        data class Requested(val children: List<ChildJob>) : CancelResult()
+        data class Requested(
+            val children: List<ChildJob>,
+            val handler: ((CancellationException) -> Unit)?
+        ) : CancelResult()
         data class ChildrenOnly(val children: List<ChildJob>) : CancelResult()
         data object Ignored : CancelResult()
     }

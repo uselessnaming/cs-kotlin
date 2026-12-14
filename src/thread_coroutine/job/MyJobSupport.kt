@@ -83,7 +83,12 @@ abstract class MyJobSupport : ParentJob, ChildJob {
 
     private fun cancelWith(cause: CancellationException, failure: Throwable? = null) {
         val (children, tail) = when (val cancelResult = job.tryCancel(cause, failure)) {
-            is CancelResult.Requested -> cancelResult.children to { onCancelRequested(job.getCancelCause()!!) }
+            is CancelResult.Requested -> cancelResult.children to {
+                runAll(
+                    { cancelResult.handler?.invoke(cause) },
+                    { onCancelRequested(job.getCancelCause()!!) }
+                )
+            }
             is CancelResult.FinishNow -> cancelResult.children to { finish(Result.failure(job.getCancelCause()!!)) }
             is CancelResult.ChildrenOnly -> cancelResult.children to { }
             CancelResult.Ignored -> return

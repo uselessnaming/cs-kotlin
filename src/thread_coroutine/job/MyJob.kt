@@ -103,6 +103,10 @@ class MyJob {
         }
     }
 
+    fun clearCancelHandler() {
+        lock.withLock { handler = null }
+    }
+
     fun complete(result: Result<Int?>): CompleteStep {
         return lock.withLock {
             when (state) {
@@ -281,8 +285,8 @@ class MyJob {
     }
 
     sealed class RegisterHandlerResult {
-        object Registered : RegisterHandlerResult()
-        class AlreadyCancelled(cause: CancellationException) : RegisterHandlerResult()
-        object Ignored : RegisterHandlerResult()
+        data object Registered : RegisterHandlerResult()
+        data class AlreadyCancelled(val cause: CancellationException) : RegisterHandlerResult()
+        data object Ignored : RegisterHandlerResult()
     }
 }

@@ -1,6 +1,7 @@
 package thread_coroutine
 
 import thread_coroutine.MyJob.AttachResult
+import thread_coroutine.continuation.MyCancellableContinuation
 import thread_coroutine.dispatcher.MyDispatcher
 import thread_coroutine.dispatcher.MyDispatchers
 import thread_coroutine.job.MyDeferred
@@ -23,15 +24,15 @@ class MyScope(private val dispatcher: MyDispatcher = MyDispatchers.DefaultDispat
         return joinBlocking()
     }
 
-    fun launch(dispatcher: MyDispatcher = this.dispatcher, awaitValue: (Continuation<Int?>) -> Unit): MyCoroutine {
+    fun launch(dispatcher: MyDispatcher = this.dispatcher, awaitValue: (MyCancellableContinuation) -> Unit): MyCoroutine {
         return startChild(dispatcher, awaitValue)
     }
 
-    fun async(dispatcher: MyDispatcher = this.dispatcher, awaitValue: (Continuation<Int?>) -> Unit): MyDeferred {
+    fun async(dispatcher: MyDispatcher = this.dispatcher, awaitValue: (MyCancellableContinuation) -> Unit): MyDeferred {
         return startChild(dispatcher, awaitValue)
     }
 
-    private fun startChild(dispatcher: MyDispatcher = this.dispatcher, awaitValue: (Continuation<Int?>) -> Unit): MyCoroutine {
+    private fun startChild(dispatcher: MyDispatcher = this.dispatcher, awaitValue: (MyCancellableContinuation) -> Unit): MyCoroutine {
         val continuation = object: Continuation<Int?> {
             override val context: CoroutineContext = EmptyCoroutineContext
 

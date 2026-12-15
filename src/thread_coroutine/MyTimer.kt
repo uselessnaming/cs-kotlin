@@ -1,7 +1,7 @@
 package thread_coroutine
 
+import thread_coroutine.continuation.MyCancellableContinuation
 import java.util.concurrent.DelayQueue
-import kotlin.coroutines.Continuation
 
 object MyTimer {
     private val queue = DelayQueue<TimeEntry>()
@@ -22,7 +22,9 @@ object MyTimer {
         worker.start()
     }
 
-    fun schedule(delayMillis: Long, cont: Continuation<Int?>, value: Int) {
-        queue.add(TimeEntry(delayMillis, cont, value))
+    fun schedule(delayMillis: Long, cont: MyCancellableContinuation, value: Int) {
+        val timeEntry = TimeEntry(delayMillis, cont, value)
+        queue.add(timeEntry)
+        cont.invokeOnCancellation { queue.remove(timeEntry) }
     }
 }

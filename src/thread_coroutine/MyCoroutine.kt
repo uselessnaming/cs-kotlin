@@ -2,6 +2,7 @@ package thread_coroutine
 
 import thread_coroutine.MyJob.StartResult
 import thread_coroutine.continuation.DispatchedContinuation
+import thread_coroutine.continuation.MyCancellableContinuation
 import thread_coroutine.dispatcher.MyDispatcher
 import thread_coroutine.job.MyDeferred
 import kotlin.coroutines.Continuation
@@ -11,11 +12,21 @@ import kotlin.coroutines.cancellation.CancellationException
 class MyCoroutine(
     private val dispatcher: MyDispatcher,
     private val completion: Continuation<Int?>,
-    private val awaitValue: (Continuation<Int?>) -> Unit
+    private val awaitValue: (MyCancellableContinuation) -> Unit
 ) : Continuation<Int?>, MyJobSupport(), MyDeferred {
     override val context: CoroutineContext = completion.context
 
     private val continuation = DispatchedContinuation(delegate = this, dispatcher = dispatcher)
+
+    private val cancellationContinuation = object: MyCancellableContinuation, Continuation<Int?> by continuation {
+        override fun invokeOnCancellation(handler: (CancellationException) -> Unit) {
+            when(val registerHandlerResult = job.registerCancelHandler(handler)) {
+                MyJob.RegisterHandlerResult.Registered -> {}
+                is MyJob.RegisterHandlerResult.AlreadyCancelled -> { handler(registerHandlerResult.cause) }
+                MyJob.RegisterHandlerResult.Ignored -> {}
+            }
+        }
+    }
 
     private var label = START
     private var a: Int = 0
@@ -53,20 +64,22 @@ class MyCoroutine(
 
         var res: Int? = null
 
+        job.clearCancelHandler()
+
         try {
             when (label) {
                 START -> {
                     a = 10
                     println("구간1: a=$a")
                     label = 1
-                    awaitValue(continuation)
+                    awaitValue(cancellationContinuation)
                 }
 
                 1 -> {
                     y = value!!
                     println("구간2: y=$y")
                     label = 2
-                    awaitValue(continuation)
+                    awaitValue(cancellationContinuation)
                 }
 
                 2 -> {

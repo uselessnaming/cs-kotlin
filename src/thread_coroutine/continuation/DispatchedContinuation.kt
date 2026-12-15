@@ -1,4 +1,4 @@
-package thread_coroutine
+package thread_coroutine.continuation
 
 import thread_coroutine.dispatcher.MyDispatcher
 import kotlin.coroutines.Continuation

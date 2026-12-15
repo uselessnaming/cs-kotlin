@@ -1,6 +1,7 @@
 package thread_coroutine
 
 import thread_coroutine.MyJob.StartResult
+import thread_coroutine.continuation.DispatchedContinuation
 import thread_coroutine.dispatcher.MyDispatcher
 import thread_coroutine.job.MyDeferred
 import kotlin.coroutines.Continuation

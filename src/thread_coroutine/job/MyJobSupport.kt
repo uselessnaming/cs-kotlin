@@ -2,6 +2,7 @@ package thread_coroutine
 
 import thread_coroutine.MyJob.AttachResult
 import thread_coroutine.MyJob.CancelResult
+import thread_coroutine.utils.runAll
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -121,21 +122,6 @@ abstract class MyJobSupport : ParentJob, ChildJob {
 
     private fun notifyParent(failure: Throwable) {
         parentJob.load()?.childCancelled(failure)
-    }
-
-    private fun runAll(vararg steps: () -> Unit) {
-        var exception: Throwable? = null
-
-        for (step in steps) {
-            try {
-                step()
-            } catch (e: Throwable) {
-                if (exception == null) exception = e
-                else exception.addSuppressed(e)
-            }
-        }
-
-        if (exception != null) throw exception
     }
 
     override fun join(waiter: Continuation<Int?>) {

@@ -4,7 +4,10 @@ import thread_coroutine.MyJob.StartResult
 import thread_coroutine.continuation.DispatchedContinuation
 import thread_coroutine.continuation.MyCancellableContinuation
 import thread_coroutine.dispatcher.MyDispatcher
+import thread_coroutine.dispatcher.MyDispatcherRejectionListener
+import thread_coroutine.exception.MyDispatcherClosedException
 import thread_coroutine.job.MyDeferred
+import thread_coroutine.utils.runAll
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.coroutines.Continuation
@@ -18,7 +21,12 @@ class MyCoroutine(
 ) : Continuation<Int?>, MyJobSupport(), MyDeferred {
     override val context: CoroutineContext = completion.context
 
-    private val continuation = DispatchedContinuation(delegate = this, dispatcher = dispatcher)
+    private val listener = object: MyDispatcherRejectionListener {
+        override fun onDispatchRejected(cause: MyDispatcherClosedException) {
+            cancelWith(CancellationException("dispatcher is closed", cause))
+        }
+    }
+    private val continuation = DispatchedContinuation(delegate = this, dispatcher = dispatcher, listener = listener)
 
     private val cancellationContinuation = object: MyCancellableContinuation, Continuation<Int?> by continuation {
         override fun invokeOnCancellation(handler: (CancellationException) -> Unit) {
@@ -40,7 +48,16 @@ class MyCoroutine(
         when(job.tryStart()) {
             StartResult.ALREADY_STARTED -> throw IllegalStateException("already started")
             StartResult.CANCELLED -> { }
-            StartResult.STARTED -> continuation.resumeWith(Result.success(null))
+            StartResult.STARTED -> {
+                try {
+                    dispatcher.dispatch { resumeWith(Result.success(null)) }
+                } catch (e: MyDispatcherClosedException) {
+                    runAll(
+                        { listener.onDispatchRejected(e) },
+                        { throw MyDispatcherClosedException("dispatcher is closed") }
+                    )
+                }
+            }
         }
 }
 

@@ -4,6 +4,7 @@ import thread_coroutine.MyJob.AttachResult
 import thread_coroutine.continuation.MyCancellableContinuation
 import thread_coroutine.dispatcher.MyDispatcher
 import thread_coroutine.dispatcher.MyDispatchers
+import thread_coroutine.exception.MyDispatcherClosedException
 import thread_coroutine.job.MyDeferred
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
@@ -42,7 +43,11 @@ class MyScope(private val dispatcher: MyDispatcher = MyDispatchers.DefaultDispat
         val coroutine = MyCoroutine(dispatcher, continuation, awaitValue)
 
         if (AttachResult.ATTACHED == attachChild(coroutine)) {
-            coroutine.start()
+            try {
+                coroutine.start()
+            } catch (e: MyDispatcherClosedException) {
+                println(e)
+            }
         }
 
         return coroutine

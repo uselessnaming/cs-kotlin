@@ -1,12 +1,14 @@
 package thread_coroutine.test_coroutine_senario
 
-import thread_coroutine.*
-import thread_coroutine.MyJob.AttachResult
-import thread_coroutine.dispatcher.MyDispatchers
-
-// 실행: 인자 없이 실행하면 전부, 인자로 race / nest / nest2 / nest3 / sp / sp2 중 하나를 줄 수 있다.
+// 실행: 인자 없이 실행하면 전부, 인자로 아래 이름 중 하나 이상을 줄 수 있다.
+// 새 시나리오는 이 목록(all)과 when 분기에 같이 추가한다.
 fun main(args: Array<String>) {
-    val all = listOf("sp", "sp2", "nest", "nest2", "nest3", "race")
+    val all = listOf(
+        "sp", "sp2", "nest", "nest2", "nest3", "race",
+        "async", "await2", "persusp", "timer",
+        "handlerrace", "handlerhook", "handlerboth", "handlerorder",
+        "closed", "closed2"
+    )
     for (name in if (args.isEmpty()) all else args.toList()) {
         println("=== $name")
         when (name) {
@@ -16,6 +18,16 @@ fun main(args: Array<String>) {
             "nest3" -> mainNest3()
             "sp" -> mainSP()
             "sp2" -> mainSP2()
+            "async" -> mainAsync()
+            "await2" -> mainAwaitInCoroutine()
+            "persusp" -> mainHandlerPerSuspension()
+            "timer" -> mainTimerScenarios()
+            "handlerrace" -> mainCancelHandlerRace()
+            "handlerhook" -> mainCancelHandlerHook()
+            "handlerboth" -> mainCancelHandlerBoth()
+            "handlerorder" -> mainCancelHandlerOrder()
+            "closed" -> mainClosedDispatcher()
+            "closed2" -> { mainClosedDispatcher2(); mainClosedDispatcher3() }
             else -> println("알 수 없는 시나리오: $name")
         }
     }

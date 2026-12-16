@@ -1,4 +1,4 @@
-package thread_coroutine
+package thread_coroutine.thread
 
 import java.util.concurrent.locks.ReentrantLock
 

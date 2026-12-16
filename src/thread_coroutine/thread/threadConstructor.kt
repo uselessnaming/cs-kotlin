@@ -1,4 +1,4 @@
-package thread_coroutine
+package thread_coroutine.thread
 
 import test_function.test_task.countTask
 import java.util.concurrent.Executors

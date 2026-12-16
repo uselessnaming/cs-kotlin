@@ -1,5 +1,6 @@
 package thread_coroutine.dispatcher
 
+import thread_coroutine.exception.MyDispatcherClosedException
 import java.lang.AutoCloseable
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.locks.ReentrantLock
@@ -31,7 +32,7 @@ class MyDispatcher: AutoCloseable {
 
     fun dispatch(runnable: Runnable) {
         lock.withLock {
-            if (closed) throw IllegalStateException("this dispatcher is already closed")
+            if (closed) throw MyDispatcherClosedException("this dispatcher is already closed")
 
             queue.add(runnable)
         }

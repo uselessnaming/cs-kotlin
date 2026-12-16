@@ -5,6 +5,8 @@ import thread_coroutine.continuation.DispatchedContinuation
 import thread_coroutine.continuation.MyCancellableContinuation
 import thread_coroutine.dispatcher.MyDispatcher
 import thread_coroutine.job.MyDeferred
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
@@ -28,6 +30,8 @@ class MyCoroutine(
         }
     }
 
+    private val lock = ReentrantLock()
+
     private var label = START
     private var a: Int = 0
     private var y: Int = 0
@@ -45,63 +49,69 @@ class MyCoroutine(
     }
 
     override fun resumeWith(result: Result<Int?>) {
-        if (job.isCancelRequested()) {
-            if (result.isSuccess || label >= DONE) return
-        }
+        var outcome: Result<Int?>? = null
 
-        if (label >= DONE) throw IllegalStateException("Coroutine is already done")
-
-        if (result.isFailure) {
-            label = DONE
-            finish(Result.failure(result.exceptionOrNull()!!))
-            return
-        }
-
-        val value = result.getOrThrow()
-
-        if (label == START && value != null) throw IllegalStateException("Coroutine is not started")
-        if (label != START && value == null) throw IllegalStateException("Coroutine is already started")
-
-        var res: Int? = null
-
-        job.clearCancelHandler()
-
-        try {
-            when (label) {
-                START -> {
-                    a = 10
-                    println("구간1: a=$a")
-                    label = 1
-                    awaitValue(cancellationContinuation)
-                }
-
-                1 -> {
-                    y = value!!
-                    println("구간2: y=$y")
-                    label = 2
-                    awaitValue(cancellationContinuation)
-                }
-
-                2 -> {
-                    val z = a + y + value!!
-                    println("구간3: z=$z")
-                    label = DONE
-                    res = z
-                }
-
-                else -> {
-                    throw IllegalStateException("label value is not available")
-                }
+        lock.withLock {
+            if (job.isCancelRequested()) {
+                if (result.isSuccess || label >= DONE) return
             }
-        } catch (e: Throwable) {
-            label = DONE
-            finish(Result.failure(e))
-            return
+
+            if (label >= DONE) throw IllegalStateException("Coroutine is already done")
+
+            if (result.isFailure) {
+                label = DONE
+                outcome = Result.failure(result.exceptionOrNull()!!)
+                return@withLock
+            }
+
+            val value = result.getOrThrow()
+
+            if (label == START && value != null) throw IllegalStateException("Coroutine is not started")
+            if (label != START && value == null) throw IllegalStateException("Coroutine is already started")
+
+            var res: Int? = null
+
+            job.clearCancelHandler()
+
+            try {
+                when (label) {
+                    START -> {
+                        a = 10
+                        println("구간1: a=$a")
+                        label = 1
+                        awaitValue(cancellationContinuation)
+                    }
+
+                    1 -> {
+                        y = value!!
+                        println("구간2: y=$y")
+                        label = 2
+                        awaitValue(cancellationContinuation)
+                    }
+
+                    2 -> {
+                        val z = a + y + value!!
+                        println("구간3: z=$z")
+                        label = DONE
+                        res = z
+                    }
+
+                    else -> {
+                        throw IllegalStateException("label value is not available")
+                    }
+                }
+            } catch (e: Throwable) {
+                label = DONE
+                outcome = Result.failure(e)
+                return@withLock
+            }
+
+            if (res != null) {
+                outcome = Result.success(res)
+            }
         }
 
-        if (res != null) {
-            finish(Result.success(res))
-        }
+        outcome?.let { finish(it) }
     }
 
     override fun onCancelRequested(cause: CancellationException) {

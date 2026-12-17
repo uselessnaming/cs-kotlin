@@ -29,6 +29,11 @@ fun <T> silently(block: () -> T): T {
 
 fun liveThreads(): Int = threadBean.threadCount
 
+// 실행 구간 안에서 동시에 살아 있던 JVM 스레드 수의 최댓값을 재기 위한 쌍
+fun resetPeakThreads() = threadBean.resetPeakThreadCount()
+
+fun peakThreads(): Int = threadBean.peakThreadCount
+
 fun usedHeapMb(): Long {
     System.gc()
     val runtime = Runtime.getRuntime()

@@ -57,23 +57,32 @@ class CancelFlag {
 
 // ---------- 1-1. 생성 비용 ----------
 
+private class CreateResult(val create: Double, val start: Double, val join: Double, val peakThreads: Int)
+
 fun experimentThreadCreate() {
     report("[1-1] 생성 비용: 빈 작업 N개를 만들고(create) → 시작하고(start) → 모두 끝날 때까지(join). 5회 중앙값(ms)")
+    report("      매 반복마다 Thread/MyThread 실행 순서를 번갈아 바꾸고, 실행 직전에 GC 를 한다. '최대 동시'는 실행 중 동시에 살아 있던 JVM 스레드 수.")
     repeat(3) { for (r in runners) runCreate(r, scaled(200)) } // 워밍업(결과 버림)
 
     for (n in listOf(1_000, 5_000, 10_000).map { scaled(it) }) {
-        for (runner in runners) {
-            val create = mutableListOf<Double>()
-            val start = mutableListOf<Double>()
-            val join = mutableListOf<Double>()
-            repeat(5) {
-                val (c, s, j) = runCreate(runner, n)
-                create += c; start += s; join += j
+        val results = runners.associateWith { mutableListOf<CreateResult>() }
+        repeat(5) { round ->
+            val order = if (round % 2 == 0) runners else runners.reversed()
+            for (runner in order) {
+                System.gc() // 앞 실행이 남긴 쓰레기의 영향을 줄인다(시간에는 포함되지 않는다)
+                results.getValue(runner) += runCreate(runner, n)
             }
-            val total = median(create) + median(start) + median(join)
+        }
+        for (runner in runners) {
+            val rs = results.getValue(runner)
+            val create = median(rs.map { it.create })
+            val start = median(rs.map { it.start })
+            val join = median(rs.map { it.join })
+            val peak = rs.map { it.peakThreads }.sorted()[rs.size / 2]
+            val total = create + start + join
             report(
-                "  ${runner.name} N=%-6d create=%8s  start=%8s  join=%8s  합계=%8s  (개당 %s µs)"
-                    .format(n, fmt(median(create)), fmt(median(start)), fmt(median(join)), fmt(total), fmt(total * 1000 / n))
+                "  ${runner.name} N=%-6d create=%8s  start=%8s  join=%8s  합계=%8s  (개당 %s µs)  최대 동시 스레드=%d"
+                    .format(n, fmt(create), fmt(start), fmt(join), fmt(total), fmt(total * 1000 / n), peak)
             )
         }
     }
@@ -88,7 +97,9 @@ fun experimentThreadCreate() {
     }
 }
 
-private fun runCreate(runner: Runner, n: Int): Triple<Double, Double, Double> {
+private fun runCreate(runner: Runner, n: Int): CreateResult {
+    val base = liveThreads()
+    resetPeakThreads()
     val t0 = System.nanoTime()
     val handles = List(n) { runner.create(Runnable { }) }
     val t1 = System.nanoTime()
@@ -96,18 +107,22 @@ private fun runCreate(runner: Runner, n: Int): Triple<Double, Double, Double> {
     val t2 = System.nanoTime()
     handles.forEach { it.join() }
     val t3 = System.nanoTime()
-    return Triple(toMs(t1 - t0), toMs(t2 - t1), toMs(t3 - t2))
+    return CreateResult(toMs(t1 - t0), toMs(t2 - t1), toMs(t3 - t2), peakThreads() - base)
 }
 
 // ---------- 1-2. 대기(sleep) 중 점유하는 스레드 수 ----------
 
+// 대기 시간은 "모든 작업을 시작하는 데 걸리는 시간"보다 충분히 길어야 한다.
+// 그렇지 않으면 먼저 시작한 스레드가 깨어나 끝나 버려서, 마지막 작업이 시작된 시점에는 N 개가 동시에 살아 있지 않다.
+// 기본 10초. 바꾸려면 VM 옵션에 -Dexp.sleepMs=3000 처럼 준다.
 fun experimentThreadSleepers() {
-    val sleepMs = 1_000L
-    report("[1-2] 대기 중 점유: 작업 N개가 각각 ${sleepMs}ms 동안 Thread.sleep. 대기 중 늘어난 JVM 스레드 수와 전체 소요 시간")
+    val sleepMs = System.getProperty("exp.sleepMs")?.toLongOrNull() ?: 10_000L
+    report("[1-2] 대기 중 점유: 작업 N개가 각각 ${sleepMs}ms 동안 Thread.sleep. 모든 작업이 시작된 시점의 JVM 스레드 수와 전체 소요 시간")
     for (n in listOf(1_000, 5_000, 10_000).map { scaled(it) }) {
         for (runner in runners) {
             val ready = CountDownLatch(n)
             val base = liveThreads()
+            resetPeakThreads()
             val t0 = System.nanoTime()
             try {
                 val handles = List(n) {
@@ -120,11 +135,14 @@ fun experimentThreadSleepers() {
                 ready.await()
                 val allStarted = System.nanoTime()
                 val extra = liveThreads() - base
+                val peak = peakThreads() - base
                 handles.forEach { it.join() }
                 val total = System.nanoTime()
+                val startedMs = toMs(allStarted - t0)
+                val warn = if (startedMs > sleepMs) "  [경고: 시작이 sleep 보다 오래 걸려 일부가 이미 끝남 → 스레드 수가 N 보다 작을 수 있음]" else ""
                 report(
-                    "  ${runner.name} N=%-6d 대기 중 늘어난 스레드=%-6d  모두 시작까지=%8s ms  전체=%8s ms  (순수 대기 ${sleepMs}ms 대비 초과 %s ms)"
-                        .format(n, extra, fmt(toMs(allStarted - t0)), fmt(toMs(total - t0)), fmt(toMs(total - t0) - sleepMs))
+                    "  ${runner.name} N=%-6d 시작 완료 시점의 늘어난 스레드=%-6d 최대 동시=%-6d 모두 시작까지=%8s ms  전체=%8s ms  (순수 대기 ${sleepMs}ms 대비 초과 %s ms)%s"
+                        .format(n, extra, peak, fmt(startedMs), fmt(toMs(total - t0)), fmt(toMs(total - t0) - sleepMs), warn)
                 )
             } catch (e: Throwable) {
                 report("  ${runner.name} N=$n  실패: ${e.javaClass.simpleName}: ${e.message}")

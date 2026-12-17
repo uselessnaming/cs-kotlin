@@ -28,13 +28,10 @@ class MyThread(private val runnable: Runnable) {
     }
 
     fun join() {
-        reentrantLock.lock()
-        try {
+        reentrantLock.withLock {
             while(state != State.TERMINATED) {
                 condition.await()
             }
-        } finally {
-            reentrantLock.unlock()
         }
     }
 

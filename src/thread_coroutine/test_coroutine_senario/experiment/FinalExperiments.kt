@@ -245,10 +245,13 @@ private fun finScale(name: String, newRunner: () -> CoRunner, n: Int, sleep: Lon
 
 // ---------- 5-4. 블로킹 함정 ----------
 
+private val BLOCK_GAP_MS = System.getProperty("exp.blockGapMs")?.toLongOrNull() ?: 20L // 희생 시작 → 방해 시작 간격
+
 fun experimentFinalBlocking() {
     val trials = 5
-    report("[5-4] 블로킹 함정: 워커 1개 디스패처에서 '희생 코루틴'이 50ms 대기하는 동안 다른 코루틴이 500ms 동안 스레드를 막으면(Thread.sleep) 희생 코루틴은 언제 끝나는가")
-    report("      희생 코루틴 시작 → 20ms 뒤 방해 코루틴 시작. 희생이 끝날 때까지의 시간(ms), ${trials}회 중앙값. 기대: 정상 대기 ≈ 50, 블로킹 ≈ 500, 분리 ≈ 50")
+    report("[5-4] 블로킹 함정: 워커 1개 디스패처에서 '희생 코루틴'이 50ms 대기를 2번 하는 동안 다른 코루틴이 500ms 동안 스레드를 막으면(Thread.sleep) 희생 코루틴은 언제 끝나는가")
+    report("      희생 코루틴 시작 → 20ms 뒤 방해 코루틴 시작(방해는 첫 중단점에서 한 번만 500ms 막는다). 희생이 끝날 때까지의 시간(ms), ${trials}회 중앙값.")
+    report("      기대: 정상 ≈ 100, 블로킹 ≈ 570(방해 시작 ~20 + 막는 500 + 희생의 두 번째 대기 50), 분리 ≈ 100. 방해 시작 시점은 희생의 첫 대기(50ms) 안에 들어와야 한다.")
     for ((label, mode) in listOf("정상(방해가 비블로킹 대기)" to 0, "블로킹(같은 디스패처에서 Thread.sleep)" to 1, "분리(방해를 별도 디스패처로)" to 2)) {
         val kot = List(trials) { finBlockKotlinx(mode) }
         val my = List(trials) { finBlockMyCoroutine(mode) }
@@ -269,10 +272,11 @@ private fun finBlockKotlinx(mode: Int): Double {
         val t0 = System.nanoTime()
         scope.launch {
             delay(50)
+            delay(50)
             endedAt.set(System.nanoTime())
             done.countDown()
         }
-        Thread.sleep(20)
+        Thread.sleep(BLOCK_GAP_MS)
         when (mode) {
             0 -> scope.launch { delay(500) }
             1 -> scope.launch { Thread.sleep(500) }
@@ -298,21 +302,23 @@ private fun finBlockMyCoroutine(mode: Int): Double {
                 endedAt.set(System.nanoTime())
                 done.countDown()
             }
-        }) { c -> MyTimer.schedule(25, c, 1) } // 25ms × 2번 = 50ms
+        }) { c -> MyTimer.schedule(50, c, 1) } // 50ms × 2번
         val noop = object : Continuation<Int?> {
             override val context = EmptyCoroutineContext
             override fun resumeWith(result: Result<Int?>) {}
         }
+        var blockerCalls = 0
         val blocker = MyCoroutine(if (mode == 2) other else main, noop) { c ->
-            if (mode == 0) MyTimer.schedule(250, c, 1) // 250ms × 2번 = 500ms
+            val first = blockerCalls++ == 0
+            if (mode == 0) MyTimer.schedule(250, c, 1) // 250ms × 2번 = 500ms (막지 않는 대기)
             else {
-                Thread.sleep(250)
+                if (first) Thread.sleep(500) // 첫 중단점에서만 한 번 막는다
                 c.resumeWith(Result.success(1))
             }
         }
         val t0 = System.nanoTime()
         victim.start()
-        Thread.sleep(20)
+        Thread.sleep(BLOCK_GAP_MS)
         blocker.start()
         done.await(10, TimeUnit.SECONDS)
         return toMs(endedAt.get() - t0)

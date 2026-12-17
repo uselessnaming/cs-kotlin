@@ -199,15 +199,27 @@ private fun sleepCancelTrial(runner: Runner, useInterrupt: Boolean, sliceMs: Lon
 private enum class Busy { NO_CHECK, CHECK_INTERRUPT, CHECK_FLAG }
 
 fun experimentThreadCancelBusy() {
-    report("[1-4] 취소 반응(바쁜 루프): 500ms 안에 끝났는지, 끝났다면 몇 ms 걸렸는지")
-    report("  Thread   interrupt() / 루프가 확인 안 함      → ${busyTrial(LibraryThreadRunner, Busy.NO_CHECK, interrupt = true)}")
-    report("  Thread   interrupt() / isInterrupted 확인    → ${busyTrial(LibraryThreadRunner, Busy.CHECK_INTERRUPT, interrupt = true)}")
-    report("  Thread   플래그      / 플래그 확인            → ${busyTrial(LibraryThreadRunner, Busy.CHECK_FLAG, interrupt = false)}")
+    report("[1-4] 취소 반응(바쁜 루프): 500ms 안에 멈췄는지 / 멈췄다면 몇 ms 걸렸는지")
+    report("      확인하는 루프는 20회, 확인 안 하는 루프는 3회(1회당 500ms 소요) 반복한다. 확인하는 쪽은 중앙값/최대(ms).")
+    busyReport("Thread   interrupt() / 루프가 확인 안 함  ", LibraryThreadRunner, Busy.NO_CHECK, interrupt = true, trials = 3)
+    busyReport("Thread   interrupt() / isInterrupted 확인", LibraryThreadRunner, Busy.CHECK_INTERRUPT, interrupt = true, trials = 20)
+    busyReport("Thread   플래그      / 플래그 확인        ", LibraryThreadRunner, Busy.CHECK_FLAG, interrupt = false, trials = 20)
     report("  MyThread interrupt() 없음 (해당 없음)")
-    report("  MyThread 플래그      / 플래그 확인            → ${busyTrial(MyThreadRunner, Busy.CHECK_FLAG, interrupt = false)}")
+    busyReport("MyThread 플래그      / 플래그 확인        ", MyThreadRunner, Busy.CHECK_FLAG, interrupt = false, trials = 20)
 }
 
-private fun busyTrial(runner: Runner, mode: Busy, interrupt: Boolean): String {
+private fun busyReport(label: String, runner: Runner, mode: Busy, interrupt: Boolean, trials: Int) {
+    val results = List(trials) { busyTrial(runner, mode, interrupt) } // 멈춘 시간(ms), 못 멈췄으면 null
+    val stopped = results.filterNotNull()
+    val text = if (stopped.isEmpty()) {
+        "${trials}회 모두 500ms 안에 멈추지 않음"
+    } else {
+        "멈춤 ${stopped.size}/${trials}회  중앙값=${fmt(median(stopped))}  최대=${fmt(stopped.max())}"
+    }
+    report("  $label → $text")
+}
+
+private fun busyTrial(runner: Runner, mode: Busy, interrupt: Boolean): Double? {
     val safety = AtomicBoolean(false) // 시험이 끝나면 스레드를 풀어 주기 위한 안전장치
     val flag = CancelFlag()
     val ready = CountDownLatch(1)
@@ -229,11 +241,11 @@ private fun busyTrial(runner: Runner, mode: Busy, interrupt: Boolean): String {
     val t0 = System.nanoTime()
     if (interrupt) handle.interrupt() else flag.cancelled = true
 
-    var result = "500ms 안에 멈추지 않음"
+    var result: Double? = null
     while (System.nanoTime() - t0 < 500_000_000L) {
         val ended = endedAt.get()
         if (ended != 0L) {
-            result = "멈춤: ${fmt(toMs(ended - t0))} ms"
+            result = toMs(ended - t0)
             break
         }
         Thread.sleep(1)

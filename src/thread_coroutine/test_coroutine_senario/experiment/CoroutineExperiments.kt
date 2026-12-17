@@ -216,13 +216,31 @@ fun experimentCoroutineException() {
 
 fun experimentCoroutineScopeCancel() {
     val sleep = 60_000L
-    report("[2-6] 스코프 취소 전파: 부모 스코프 안에 자식 K개가 delay 중일 때 부모를 취소 → 부모가 끝날 때까지(자식 전부 정리) 걸린 시간. 5회 중앙값(ms)")
-    for (k in listOf(1_000, 10_000).map { scaled(it) }) {
-        val lib = List(5) { libraryScopeCancel(k, sleep) }
-        val my = List(5) { myScopeCancel(k, sleep) }
-        report("  kotlinx    K=%-6d 중앙값=%8s  최대=%8s%s".format(k, fmt(median(lib.filterNotNull().ifEmpty { listOf(-1.0) })), fmt(lib.filterNotNull().maxOrNull() ?: -1.0), failNote(lib)))
-        report("  MyCoroutine K=%-6d 중앙값=%8s  최대=%8s%s".format(k, fmt(median(my.filterNotNull().ifEmpty { listOf(-1.0) })), fmt(my.filterNotNull().maxOrNull() ?: -1.0), failNote(my)))
+    report("[2-6] 스코프 취소 전파: 부모 스코프 안에 자식 K개가 delay 중일 때 부모를 취소 → 부모가 끝날 때까지(자식 전부 정리) 걸린 시간(ms)")
+    report("      워밍업 3회(결과 버림) 후 11회 반복, 라이브러리/MyCoroutine 실행 순서를 번갈아 바꾼다. 중앙값 / 최소 / 최대.")
+    repeat(3) {
+        libraryScopeCancel(scaled(2_000), sleep)
+        myScopeCancel(scaled(2_000), sleep)
     }
+    for (k in listOf(1_000, 10_000).map { scaled(it) }) {
+        val lib = mutableListOf<Double?>()
+        val my = mutableListOf<Double?>()
+        repeat(11) { round ->
+            if (round % 2 == 0) {
+                lib += libraryScopeCancel(k, sleep); my += myScopeCancel(k, sleep)
+            } else {
+                my += myScopeCancel(k, sleep); lib += libraryScopeCancel(k, sleep)
+            }
+        }
+        report(scopeLine("kotlinx    ", k, lib))
+        report(scopeLine("MyCoroutine", k, my))
+    }
+}
+
+private fun scopeLine(name: String, k: Int, results: List<Double?>): String {
+    val ok = results.filterNotNull()
+    if (ok.isEmpty()) return "  $name K=$k 한 번도 10초 안에 끝나지 않음"
+    return "  $name K=%-6d 중앙값=%8s  최소=%8s  최대=%8s%s".format(k, fmt(median(ok)), fmt(ok.min()), fmt(ok.max()), failNote(results))
 }
 
 private fun failNote(results: List<Double?>): String {

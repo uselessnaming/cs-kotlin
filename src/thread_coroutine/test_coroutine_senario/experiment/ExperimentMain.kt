@@ -1,0 +1,28 @@
+package thread_coroutine.test_coroutine_senario.experiment
+
+// 실행: 인자 없이 실행하면 all 에 있는 전부, 인자로 아래 이름을 하나 이상 줄 수 있다.
+// 작업 개수를 줄이려면 VM 옵션에 -Dexp.scale=0.1 을 준다.
+// 새 실험은 all 목록과 when 분기에 같이 추가한다.
+fun main(args: Array<String>) {
+    val all = listOf("thread")
+    for (name in if (args.isEmpty()) all else args.toList()) {
+        report("=== $name")
+        silently {
+            when (name) {
+                "thread" -> {
+                    experimentThreadCreate()
+                    experimentThreadSleepers()
+                    experimentThreadCancelSleeping()
+                    experimentThreadCancelBusy()
+                    experimentThreadException()
+                }
+                "thread-create" -> experimentThreadCreate()
+                "thread-sleepers" -> experimentThreadSleepers()
+                "thread-cancel-sleeping" -> experimentThreadCancelSleeping()
+                "thread-cancel-busy" -> experimentThreadCancelBusy()
+                "thread-exception" -> experimentThreadException()
+                else -> report("알 수 없는 실험: $name")
+            }
+        }
+    }
+}

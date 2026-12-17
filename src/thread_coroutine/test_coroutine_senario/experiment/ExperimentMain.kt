@@ -4,8 +4,7 @@ package thread_coroutine.test_coroutine_senario.experiment
 // 작업 개수를 줄이려면 VM 옵션에 -Dexp.scale=0.1 을 준다.
 // 새 실험은 all 목록과 when 분기에 같이 추가한다.
 fun main(args: Array<String>) {
-//    val all = listOf("thread", "coroutine")
-    val all = listOf("coroutine")
+    val all = listOf("thread", "coroutine", "versus", "my")
     for (name in if (args.isEmpty()) all else args.toList()) {
         report("=== $name")
         silently {
@@ -31,6 +30,34 @@ fun main(args: Array<String>) {
                 "coroutine-cancel-busy" -> experimentCoroutineCancelBusy()
                 "coroutine-exception" -> experimentCoroutineException()
                 "coroutine-scope-cancel" -> experimentCoroutineScopeCancel()
+                "versus" -> {
+                    experimentVersusWaiting()
+                    experimentVersusCreate()
+                    experimentVersusCancelSleeping()
+                    experimentVersusCancelBusy()
+                    experimentVersusTimerAccuracy()
+                    experimentVersusPingPong()
+                }
+                "versus-waiting" -> experimentVersusWaiting()
+                "versus-create" -> experimentVersusCreate()
+                "versus-cancel-sleeping" -> experimentVersusCancelSleeping()
+                "versus-cancel-busy" -> experimentVersusCancelBusy()
+                "versus-timer" -> experimentVersusTimerAccuracy()
+                "versus-pingpong" -> experimentVersusPingPong()
+                "my" -> {
+                    experimentMyWaiting()
+                    experimentMyCreate()
+                    experimentMyCancelSleeping()
+                    experimentMyCancelBusy()
+                    experimentMyTimerAccuracy()
+                    experimentMySwitch()
+                }
+                "my-waiting" -> experimentMyWaiting()
+                "my-create" -> experimentMyCreate()
+                "my-cancel-sleeping" -> experimentMyCancelSleeping()
+                "my-cancel-busy" -> experimentMyCancelBusy()
+                "my-timer" -> experimentMyTimerAccuracy()
+                "my-switch" -> experimentMySwitch()
                 "thread-create" -> experimentThreadCreate()
                 "thread-sleepers" -> experimentThreadSleepers()
                 "thread-cancel-sleeping" -> experimentThreadCancelSleeping()

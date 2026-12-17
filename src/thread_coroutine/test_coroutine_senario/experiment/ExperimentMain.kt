@@ -4,7 +4,8 @@ package thread_coroutine.test_coroutine_senario.experiment
 // 작업 개수를 줄이려면 VM 옵션에 -Dexp.scale=0.1 을 준다.
 // 새 실험은 all 목록과 when 분기에 같이 추가한다.
 fun main(args: Array<String>) {
-    val all = listOf("thread", "coroutine", "versus", "my")
+//    val all = listOf("thread", "coroutine", "versus", "my", "final")
+    val all = listOf("final")
     for (name in if (args.isEmpty()) all else args.toList()) {
         report("=== $name")
         silently {
@@ -58,6 +59,20 @@ fun main(args: Array<String>) {
                 "my-cancel-busy" -> experimentMyCancelBusy()
                 "my-timer" -> experimentMyTimerAccuracy()
                 "my-switch" -> experimentMySwitch()
+                "final" -> {
+                    experimentFinalCancelSleeping()
+                    experimentFinalTimer()
+                    experimentFinalScale()
+                    experimentFinalBlocking()
+                    experimentFinalSiblings()
+                    experimentFinalCpu()
+                }
+                "final-cancel" -> experimentFinalCancelSleeping()
+                "final-timer" -> experimentFinalTimer()
+                "final-scale" -> experimentFinalScale()
+                "final-blocking" -> experimentFinalBlocking()
+                "final-siblings" -> experimentFinalSiblings()
+                "final-cpu" -> experimentFinalCpu()
                 "thread-create" -> experimentThreadCreate()
                 "thread-sleepers" -> experimentThreadSleepers()
                 "thread-cancel-sleeping" -> experimentThreadCancelSleeping()

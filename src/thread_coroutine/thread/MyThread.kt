@@ -1,6 +1,7 @@
 package thread_coroutine.thread
 
 import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 class MyThread(private val runnable: Runnable) {
     private var state = State.NEW
@@ -12,16 +13,13 @@ class MyThread(private val runnable: Runnable) {
     }
 
     fun start() {
-        reentrantLock.lock()
-        try {
+        reentrantLock.withLock {
             if (state != State.NEW) {
                 throw RuntimeException("thread is already running")
             }
 
             updateState(State.RUNNABLE)
             internalThread.start()
-        } finally {
-            reentrantLock.unlock()
         }
     }
 
